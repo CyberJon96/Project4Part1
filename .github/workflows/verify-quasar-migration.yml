@@ -1,0 +1,89 @@
+name: Verify Quasar toolchain security update
+on:
+  push:
+    branches:
+      - security/verify-quasar-vite-migration
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [compatible, modern]
+    env:
+      CANDIDATE: ${{ matrix.candidate }}
+      npm_config_ignore_scripts: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Resolve candidate
+        run: |
+          node --version
+          npm --version
+          npm audit --json > "$RUNNER_TEMP/baseline.json" || test -s "$RUNNER_TEMP/baseline.json"
+          if test "$CANDIDATE" = modern; then
+            npm pkg set 'type=module' 'engines.node=^22.22.0 || ^24.0.0' 'engines.npm=>=10' 'dependencies.quasar=^2.36.0' 'dependencies.vue-router=^5.0.6' 'devDependencies.@quasar/app-vite=^3.3.0' 'devDependencies.vite-plugin-checker=^0.12.0' 'devDependencies.sass=^1.93.0'
+            node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const edit = (file, replacements) => {
+            let source = readFileSync(file, 'utf8')
+            for (const [before, after] of replacements) {
+              if (!source.includes(before)) throw new Error(`Missing expected code in ${file}: ${before}`)
+              source = source.replaceAll(before, after)
+            }
+            writeFileSync(file, source)
+          }
+          edit('quasar.config.js', [
+            ["const { configure } = require('quasar/wrappers');", "import { defineConfig } from '#q-app'"],
+            ['module.exports = configure', 'export default defineConfig'],
+            ["node: 'node20'", "node: 'node22'"],
+            ['      vueRouterMode:', '      vueOptionsAPI: true,\n      vueRouterMode:'],
+          ])
+          edit('src/router/index.js', [
+            ["import { route } from 'quasar/wrappers'", "import { defineRouter } from '#q-app'"],
+            ['export default route', 'export default defineRouter'],
+            ['process.env.SERVER', 'import.meta.env.QUASAR_SERVER'],
+            ['process.env.VUE_ROUTER_MODE', 'import.meta.env.QUASAR_VUE_ROUTER_MODE'],
+            ['process.env.VUE_ROUTER_BASE', 'import.meta.env.QUASAR_VUE_ROUTER_BASE'],
+          ])
+          edit('src/router/routes.js', [
+            ["import('layouts/", "import('@/layouts/"],
+            ["import('pages/", "import('@/pages/"],
+          ])
+          NODE
+          else
+            npm pkg set 'devDependencies.sass=^1.93.0'
+          fi
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/audit-fix.json" || test -s "$RUNNER_TEMP/audit-fix.json"
+          npm ls --package-lock-only --all quasar @quasar/app-vite vite sass vue-router vite-plugin-checker
+      - name: Export package and config diff
+        run: |
+          git diff --binary -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js > "$RUNNER_TEMP/quasar.patch"
+          sha256sum "$RUNNER_TEMP/quasar.patch"
+          gzip -n -c "$RUNNER_TEMP/quasar.patch" | base64 -w 160 | sed 's/^/QUASAR_PATCH:/'
+      - name: Install and build
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm run build
+      - name: Record remaining advisories
+        if: always()
+        run: |
+          npm audit --json > "$RUNNER_TEMP/candidate.json" || test -s "$RUNNER_TEMP/candidate.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+          import { join } from 'node:path'
+          for (const run of ['baseline', 'candidate']) {
+            const source = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, run + '.json'), 'utf8'))
+            if (source.error) throw new Error(JSON.stringify(source.error))
+            console.log(run, JSON.stringify(source.metadata.vulnerabilities))
+            console.log('audit-packages', Object.keys(source.vulnerabilities).join(','))
+          }
+          NODE
