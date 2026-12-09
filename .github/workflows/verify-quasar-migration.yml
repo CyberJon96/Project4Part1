@@ -61,6 +61,9 @@ jobs:
           else
             npm pkg set 'devDependencies.sass=^1.93.0'
           fi
+          if test "$CANDIDATE" = modern; then
+            rm package-lock.json
+          fi
           npm install --package-lock-only --ignore-scripts --no-audit
           npm audit fix --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/audit-fix.json" || test -s "$RUNNER_TEMP/audit-fix.json"
           npm ls --package-lock-only --all quasar @quasar/app-vite vite sass vue-router vite-plugin-checker
@@ -69,6 +72,9 @@ jobs:
           git diff --binary -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js > "$RUNNER_TEMP/quasar.patch"
           sha256sum "$RUNNER_TEMP/quasar.patch"
           gzip -n -c "$RUNNER_TEMP/quasar.patch" | base64 -w 160 | sed 's/^/QUASAR_PATCH:/'
+          for file in $(git diff --name-only -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js); do
+            printf 'QUASAR_BLOB:%s:%s\n' "$file" "$(git hash-object "$file")"
+          done
       - name: Install and build
         run: |
           npm ci --ignore-scripts --no-audit
