@@ -55,8 +55,11 @@ jobs:
             ['process.env.VUE_ROUTER_BASE', 'import.meta.env.QUASAR_VUE_ROUTER_BASE'],
           ])
           edit('src/router/routes.js', [
-            ["import('layouts/", "import('@/layouts/"],
-            ["import('pages/", "import('@/pages/"],
+            ["import('layouts/", "import('../layouts/"],
+            ["import('pages/", "import('../pages/"],
+          ])
+          edit('src/pages/IndexPage.vue', [
+            ['~assets/quasar-logo-vertical.svg', '../assets/quasar-logo-vertical.svg'],
           ])
           NODE
           else
@@ -70,10 +73,10 @@ jobs:
           npm ls --package-lock-only --all quasar @quasar/app-vite vite sass vue-router vite-plugin-checker
       - name: Export package and config diff
         run: |
-          git diff --binary -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js > "$RUNNER_TEMP/quasar.patch"
+          git diff --binary -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js src/pages/IndexPage.vue > "$RUNNER_TEMP/quasar.patch"
           sha256sum "$RUNNER_TEMP/quasar.patch"
           gzip -n -c "$RUNNER_TEMP/quasar.patch" | base64 -w 160 | sed 's/^/QUASAR_PATCH:/'
-          for file in $(git diff --name-only -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js); do
+          for file in $(git diff --name-only -- package.json package-lock.json quasar.config.js src/router/index.js src/router/routes.js src/pages/IndexPage.vue); do
             printf 'QUASAR_BLOB:%s:%s\n' "$file" "$(git hash-object "$file")"
           done
       - name: Install and build
@@ -81,6 +84,7 @@ jobs:
           npm ci --ignore-scripts --no-audit
           npm run lint
           npm run build
+          test -s dist/spa/index.html
       - name: Record remaining advisories
         if: always()
         run: |
