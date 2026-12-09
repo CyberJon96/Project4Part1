@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        candidate: [compatible, modern]
+        candidate: [modern]
     env:
       CANDIDATE: ${{ matrix.candidate }}
       npm_config_ignore_scripts: true
@@ -29,7 +29,7 @@ jobs:
           npm --version
           npm audit --json > "$RUNNER_TEMP/baseline.json" || test -s "$RUNNER_TEMP/baseline.json"
           if test "$CANDIDATE" = modern; then
-            npm pkg set 'type=module' 'engines.node=^22.22.0 || ^24.0.0' 'engines.npm=>=10' 'dependencies.quasar=^2.36.0' 'dependencies.vue-router=^5.0.6' 'devDependencies.@quasar/app-vite=^3.3.0' 'devDependencies.vite-plugin-checker=^0.12.0' 'devDependencies.sass=^1.93.0'
+            npm pkg set 'type=module' 'engines.node=^22.22.0 || ^24.0.0' 'engines.npm=>=10' 'dependencies.quasar=^2.36.0' 'dependencies.vue-router=^5.0.6' 'devDependencies.@quasar/app-vite=^3.3.0' 'devDependencies.vite-plugin-checker=^0.12.0' 'devDependencies.eslint=^9.39.1' 'devDependencies.eslint-plugin-vue=^10.0.0' 'devDependencies.eslint-config-prettier=^10.0.0' 'devDependencies.globals=^16.0.0' 'scripts.lint=eslint "**/*.{js,mjs,cjs,vue}"' 'devDependencies.sass=^1.93.0'
             node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from 'node:fs'
           const edit = (file, replacements) => {
@@ -44,6 +44,7 @@ jobs:
             ["const { configure } = require('quasar/wrappers');", "import { defineConfig } from '#q-app'"],
             ['module.exports = configure', 'export default defineConfig'],
             ["node: 'node20'", "node: 'node22'"],
+            ['          eslint: {', '          eslint: {\n            useFlatConfig: true,'],
             ['      vueRouterMode:', '      vueOptionsAPI: true,\n      vueRouterMode:'],
           ])
           edit('src/router/index.js', [
@@ -78,6 +79,7 @@ jobs:
       - name: Install and build
         run: |
           npm ci --ignore-scripts --no-audit
+          npm run lint
           npm run build
       - name: Record remaining advisories
         if: always()
